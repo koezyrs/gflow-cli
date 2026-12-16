@@ -335,58 +335,32 @@ def _login_profile_name(profile: str | None) -> str:
     default=None,
     help="Assert that login authenticates as this exact Google account (email address).",
 )
-def auth_login(profile: str | None, browser: str | None, account: str | None = None) -> None:
+@click.option(
+    "--music",
+    is_flag=True,
+    help=(
+        "Sign in to Flow Music (flowmusic.app) instead of Google Flow and save its session "
+        "in the profile."
+    ),
+)
+def auth_login(
+    profile: str | None,
+    browser: str | None,
+    account: str | None = None,
+    music: bool = False,
+) -> None:
     """One-time interactive sign-in. Opens a browser window."""
     from gflow_cli.browser_manager import is_chrome_available
     from gflow_cli.errors import GFlowError, exit_code_for
 
+    if music and account:
+        raise click.UsageError("--account cannot be used with --music.")
     name = _login_profile_name(profile)
-    # Resolve browser strategy: CLI > Env > auto
     selected_browser = browser or "auto"
-
-    # Announce the launch strategy (peek at Chrome availability for auto mode)
-    if selected_browser == "internal":
-        console.print("Launching internal Chromium...")
-    elif selected_browser == "chrome":
-        console.print("Launching real Chrome...")
-    else:  # auto
-        console.print(
-            "Launching real Chrome..."
-            if is_chrome_available()
-            else "Launching internal Chromium...",
-        )
+    _announce_login_browser(selected_browser, chrome_available=is_chrome_available)
 
     try:
-        pdir = asyncio.run(auth_mod.login(name, browser=selected_browser))
-        # #773: an --account assertion, else the account a marked profile still requires.
-        required = account.strip() if account else profile_store.read_account_mismatch(pdir)
-        if required is not None:
-            from gflow_cli.errors import FlowAccountChooserError
-
-            actual_account = profile_store.read_account_file(pdir)
-            if actual_account is None or actual_account.lower() != required.lower():
-                held = actual_account or "nothing recorded"
-                logger.warning(
-                    "auth.account_assert_failed",
-                    # Not the addresses: redact_sensitive_text maps every address to
-                    # one constant, so those two fields were identical tokens and no
-                    # signal, while the console prints both in the clear below. What
-                    # the event can carry is the distinction it exists to make.
-                    held_recorded=actual_account is not None,
-                )
-                try:  # the next run refuses this profile until a login signs in as `required`
-                    profile_store.mark_account_mismatch(pdir, required)
-                except OSError as exc:  # the refusal below still stands
-                    logger.warning("auth.account_mismatch_mark_failed", error=type(exc).__name__)
-                raise FlowAccountChooserError(
-                    detail=(
-                        f"Login completed but the profile now holds '{held}', which does not "
-                        f"match the required account '{required}'. Re-run "
-                        f"`gflow auth login --profile {name} --account {required}` "
-                        f"while signed in as the required account."
-                    )
-                )
-            profile_store.clear_account_mismatch(pdir)
+        pdir = _login_and_verify_account(name, selected_browser, account, music)
     except GFlowError as e:
         # Escape: Rich silently drops an unrecognised `[...]` tag, which would
         # eat the extra out of any "install gflow-cli[extra]" hint (#813).
@@ -399,7 +373,67 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
         sys.exit(1)
     console.print(f"[green]Session saved.[/green] Profile dir: {pdir}")
     telemetry.maybe_show_notice()
+    _finish_login_profile(profile)
 
+
+def _announce_login_browser(browser: str, *, chrome_available: Any) -> None:
+    if browser == "internal":
+        console.print("Launching internal Chromium...")
+    elif browser == "chrome":
+        console.print("Launching real Chrome...")
+    else:
+        console.print(
+            "Launching real Chrome..." if chrome_available() else "Launching internal Chromium...",
+        )
+
+
+def _login_and_verify_account(name: str, browser: str, account: str | None, music: bool) -> Any:
+    if music:
+        from gflow_cli.auth import flow_music
+
+        return asyncio.run(
+            flow_music.login_flow_music_profile(
+                get_settings().profile_subdir(name), browser=browser
+            )
+        )
+    pdir = asyncio.run(auth_mod.login(name, browser=browser))
+    # #773: an --account assertion, else the account a marked profile still requires.
+    required = account.strip() if account else profile_store.read_account_mismatch(pdir)
+    if required is not None:
+        _verify_login_account(name, pdir, required)
+    return pdir
+
+
+def _verify_login_account(name: str, pdir: Any, required: str) -> None:
+    from gflow_cli.errors import FlowAccountChooserError
+
+    actual_account = profile_store.read_account_file(pdir)
+    if actual_account is None or actual_account.lower() != required.lower():
+        held = actual_account or "nothing recorded"
+        logger.warning(
+            "auth.account_assert_failed",
+            # Not the addresses: redact_sensitive_text maps every address to
+            # one constant, so those two fields were identical tokens and no
+            # signal, while the console prints both in the clear below. What
+            # the event can carry is the distinction it exists to make.
+            held_recorded=actual_account is not None,
+        )
+        try:  # the next run refuses this profile until a login signs in as `required`
+            profile_store.mark_account_mismatch(pdir, required)
+        except OSError as exc:  # the refusal below still stands
+            logger.warning("auth.account_mismatch_mark_failed", error=type(exc).__name__)
+        raise FlowAccountChooserError(
+            detail=(
+                f"Login completed but the profile now holds '{held}', which does not "
+                f"match the required account '{required}'. Re-run "
+                f"`gflow auth login --profile {name} --account {required}` "
+                f"while signed in as the required account."
+            )
+        )
+    profile_store.clear_account_mismatch(pdir)
+
+
+def _finish_login_profile(profile: str | None) -> None:
     # Auto-rename an opaque "default" profile to the email local-part on first
     # login so the profile inventory is immediately human-readable. Only fires
     # when no explicit --profile was given (profile is None), so `gflow auth

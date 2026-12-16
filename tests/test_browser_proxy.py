@@ -181,6 +181,21 @@ async def _open_profile(profile: Path, mp: pytest.MonkeyPatch) -> None:
     await open_profile_browser(profile)
 
 
+async def _flow_music_cookie_read(profile: Path, mp: pytest.MonkeyPatch) -> None:
+    from gflow_cli.auth import flow_music
+
+    mp.setattr(flow_music, "ensure_profile_engine_compatible", lambda *_a, **_kw: None)
+    await flow_music._read_cookies_via_playwright(profile)  # noqa: SLF001
+
+
+async def _flow_music_login(profile: Path, mp: pytest.MonkeyPatch) -> None:
+    from gflow_cli.auth import flow_music
+
+    mp.setattr(flow_music, "ensure_profile_engine_compatible", lambda *_a, **_kw: None)
+    mp.setattr(flow_music, "_resolve_open_channel", lambda _p, _b: None)
+    await flow_music.run_flow_music_login(profile)
+
+
 SITES = {
     "api/client.py": _client,
     "api/transports/ui_automation.py": _ui_automation,
@@ -191,6 +206,8 @@ SITES = {
     "auth/verification.py#session": _verify_session,
     "auth/verification.py#migrated": _verify_migrated,
     "auth/cookies.py": _cookie_read,
+    "auth/flow_music.py#cookies": _flow_music_cookie_read,
+    "auth/flow_music.py#login": _flow_music_login,
 }
 
 

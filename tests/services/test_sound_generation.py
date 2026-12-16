@@ -1024,3 +1024,118 @@ def test_a_pending_record_naming_a_folder_elsewhere_moves_nothing(tmp_path: Path
     assert elsewhere.is_dir()
     assert report.halted is None
     assert _manifest(plan)["sounds"]["door"]["status"] == "made"
+
+
+def test_the_default_router_dispatches_by_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services import sound_generation as module
+
+    class Spy:
+        def __init__(self, label: str) -> None:
+            self.label = label
+            self.checked: list[str] = []
+            self.made: list[str] = []
+
+        def check(self, sound: Sound) -> None:
+            self.checked.append(sound.id)
+
+        def expected_cost(self, sound: Sound) -> int:
+            return 5 if self.label == "flow" else 20
+
+        def generate(self, sound: Sound) -> GeneratedSound:
+            self.made.append(sound.id)
+            return GeneratedSound(
+                f"{self.label}:{sound.id}".encode(),
+                Provenance(
+                    source=sound.source,
+                    prompt=sound.prompt,
+                    licence="terms",
+                    attribution="",
+                    cost=Cost(self.expected_cost(sound), "credits"),
+                    requested_seconds=sound.seconds,
+                    delivered_seconds=sound.seconds,
+                    public_url=None,
+                ),
+            )
+
+    eleven, flow = Spy("eleven"), Spy("flow")
+    monkeypatch.setattr(module, "ElevenLabsSoundGenerator", lambda **_k: eleven)
+    captured: dict[str, Any] = {}
+
+    def flow_factory(**kwargs: Any) -> Spy:
+        captured.update(kwargs)
+        return flow
+
+    monkeypatch.setattr(module, "FlowMusicSoundGenerator", flow_factory)
+    plan = tmp_path / "plan.toml"
+    plan.write_text(
+        'out = "sounds"\n'
+        '[[sounds]]\nid = "door"\nprompt = "door"\nseconds = 2\n'
+        '[[sounds]]\nid = "bgm"\nprompt = "music"\nseconds = 10\nsource = "flow-music"\n',
+        encoding="utf-8",
+    )
+    report = generate_sounds(plan, allow_public_clips=True, profile="music-profile")
+    assert captured["allow_public_clips"] is True
+    assert captured["profile"] == "music-profile"
+    assert eleven.made == ["door"]
+    assert flow.made == ["bgm"]
+    assert report.spent == 25
+    assert (tmp_path / "sounds" / "door.mp3").read_bytes() == b"eleven:door"
+    assert (tmp_path / "sounds" / "bgm.wav").read_bytes() == b"flow:bgm"
+
+
+def test_the_router_refuses_an_unknown_source() -> None:
+    from gflow_cli.services.sound_generation import _SourceRouter
+
+    router = _SourceRouter({})
+    with pytest.raises(ConfigurationError, match="not supported"):
+        router.check(Sound("x", "x", 1.0, source="other"))
+    with pytest.raises(ConfigurationError):
+        router.expected_cost(Sound("x", "x", 1.0, source="other"))
+    with pytest.raises(ConfigurationError):
+        router.generate(Sound("x", "x", 1.0, source="other"))
+
+
+def test_flow_music_plan_without_allow_public_clips_is_refused_before_any_request(
+    tmp_path: Path,
+) -> None:
+    plan = tmp_path / "plan.toml"
+    plan.write_text(
+        'out = "sounds"\n[[sounds]]\nid = "bgm"\nprompt = "music"\nseconds = 2\n'
+        'source = "flow-music"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigurationError) as caught:
+        generate_sounds(plan)
+    assert caught.value.charged == "no"
+    assert "allow_public_clips" in caught.value.detail
+    assert not (tmp_path / "sounds").exists()
+
+
+def test_a_cap_on_a_plan_that_mixes_sources_is_refused_before_any_request(
+    tmp_path: Path,
+) -> None:
+    plan = tmp_path / "plan.toml"
+    plan.write_text(
+        'out = "sounds"\n'
+        '[[sounds]]\nid = "hit"\nprompt = "hit"\nseconds = 1\n'
+        '[[sounds]]\nid = "bgm"\nprompt = "music"\nseconds = 2\nsource = "flow-music"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigurationError) as caught:
+        generate_sounds(plan, max_credits=50, generator=_NeverCalled(), allow_public_clips=True)
+    assert caught.value.charged == "no"
+    assert "mixes sources" in caught.value.detail
+    assert not (tmp_path / "sounds").exists()
+
+
+class _NeverCalled:
+    def check(self, sound: Sound) -> None:
+        return None
+
+    def expected_cost(self, sound: Sound) -> int:
+        return 1
+
+    def generate(self, sound: Sound) -> Any:
+        pytest.fail("no request may be sent")

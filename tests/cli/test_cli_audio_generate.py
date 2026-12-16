@@ -138,3 +138,29 @@ def test_json_lists_failed_paid_attempts(
     assert result.exit_code == 0
     (door,) = json.loads(result.stdout)["sounds"]
     assert [a["cost"]["amount"] for a in door["failed_attempts"]] == [20, 25]
+
+
+def test_flow_music_options_reach_the_use_case(
+    tmp_path: Path, plan: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def fake(plan_file: Path, **kwargs: Any) -> SoundReport:
+        captured.update(kwargs)
+        return _report(tmp_path)
+
+    monkeypatch.setattr("gflow_cli.cli_audio.generate_sounds", fake)
+    result = CliRunner().invoke(
+        main,
+        [
+            "audio",
+            "generate",
+            str(plan),
+            "--allow-public-clips",
+            "--profile",
+            "music-profile",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert captured["allow_public_clips"] is True
+    assert captured["profile"] == "music-profile"

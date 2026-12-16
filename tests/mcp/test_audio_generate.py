@@ -246,3 +246,51 @@ async def test_a_refused_out_folder_or_limit_takes_no_rate_limit_token(
     assert taken == []
     assert provider["requests"] == 0
     assert not (output_dir / "sounds").exists()
+
+
+@pytest.mark.asyncio
+async def test_flow_music_plan_without_allow_public_clips_is_refused(
+    output_dir: Path, provider: dict[str, Any]
+) -> None:
+    body = (
+        'out = "sounds"\n[[sounds]]\nid = "bgm"\nprompt = "music"\nseconds = 2\n'
+        'source = "flow-music"\n'
+    )
+    (output_dir / "plan.toml").write_text(body, encoding="utf-8")
+    response = await gflow_generate_audio("plan.toml")
+    assert response["status"] == "error"
+    assert response["error"]["type"] == "https://gflow-cli.dev/errors/configuration"
+    assert "allow_public_clips" in json.dumps(response)
+    assert provider["requests"] == 0
+
+
+@pytest.mark.asyncio
+async def test_flow_music_options_reach_the_use_case(
+    output_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services.sound_generation import SoundReport
+
+    (output_dir / "plan.toml").write_text(
+        '[[sounds]]\nid = "bgm"\nprompt = "music"\nseconds = 2\nsource = "flow-music"\n',
+        encoding="utf-8",
+    )
+    checked: dict[str, Any] = {}
+    called: dict[str, Any] = {}
+
+    def fake_check(path: Path, **kwargs: Any) -> Any:
+        checked.update(kwargs)
+        return None
+
+    async def fake_run(run: Any, path: Path, **kwargs: Any) -> SoundReport:
+        called.update(kwargs)
+        return SoundReport(path, output_dir / "sounds", dry_run=True)
+
+    monkeypatch.setattr("gflow_cli.mcp.audio_tools.check_sound_plan", fake_check)
+    monkeypatch.setattr("gflow_cli.mcp.audio_tools.generate_sounds_until_cancelled", fake_run)
+    response = await gflow_generate_audio(
+        "plan.toml", allow_public_clips=True, profile="music-profile"
+    )
+    assert response["status"] == "ok"
+    assert checked == {"allow_public_clips": True, "profile": "music-profile"}
+    assert called["allow_public_clips"] is True
+    assert called["profile"] == "music-profile"

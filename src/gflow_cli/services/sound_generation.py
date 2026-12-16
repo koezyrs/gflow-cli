@@ -25,7 +25,10 @@ from gflow_cli import json_output
 from gflow_cli.config import Settings, get_settings
 from gflow_cli.errors import ConfigurationError, CreditCapExceededError, GFlowError
 from gflow_cli.services.run_lock import run_lock
-from gflow_cli.services.sound_generators import ElevenLabsSoundGenerator
+from gflow_cli.services.sound_generators import (
+    ElevenLabsSoundGenerator,
+    FlowMusicSoundGenerator,
+)
 from gflow_cli.services.sound_plan import (
     Cost,
     Provenance,
@@ -34,7 +37,7 @@ from gflow_cli.services.sound_plan import (
     SoundStatus,
     parse_sound_plan,
 )
-from gflow_cli.services.speech_ports import SoundGenerator
+from gflow_cli.services.speech_ports import GeneratedSound, SoundGenerator
 
 MANIFEST = "manifest.json"
 
@@ -142,16 +145,26 @@ def generate_sounds(
     max_credits: int | None = None,
     generator: SoundGenerator | None = None,
     settings: Settings | None = None,
+    allow_public_clips: bool = False,
+    profile: str | None = None,
     progress: Callable[[str], None] | None = None,
     should_stop: Callable[[], bool] = lambda: False,
 ) -> SoundReport:
     """Run *plan_file*; every validation error is raised before any request.
 
     *should_stop* is asked before every request; once it answers True the remaining sounds
-    are ``skipped`` and the manifest is still written.
+    are ``skipped`` and the manifest is still written. *allow_public_clips* and *profile*
+    configure the Flow Music source; an explicit *generator* keeps its own configuration.
     """
-    plan, out_dir, gen = check_sound_plan(plan_file, generator=generator, settings=settings)
+    plan, out_dir, gen = check_sound_plan(
+        plan_file,
+        generator=generator,
+        settings=settings,
+        allow_public_clips=allow_public_clips,
+        profile=profile,
+    )
     _check_targets(plan, out_dir)
+    _check_cap_units(plan, max_credits)
     report = SoundReport(plan_file, out_dir, dry_run)
 
     def run_all() -> None:
@@ -184,6 +197,8 @@ def check_sound_plan(
     *,
     generator: SoundGenerator | None = None,
     settings: Settings | None = None,
+    allow_public_clips: bool = False,
+    profile: str | None = None,
 ) -> tuple[SoundPlan, Path, SoundGenerator]:
     """The plan, its output folder and generator; reads only the plan, sends and writes nothing."""
     plan = load_sound_plan(plan_file)
@@ -195,7 +210,11 @@ def check_sound_plan(
             charged="no",
             remediation_hint="Use a relative out folder without '..'.",
         )
-    gen = generator or _default_generator(settings or get_settings())
+    gen = generator or _default_generator(
+        settings or get_settings(),
+        allow_public_clips=allow_public_clips,
+        profile=profile,
+    )
     _check_limits(plan, gen)
     return plan, out_dir, gen
 
@@ -218,6 +237,19 @@ async def generate_sounds_until_cancelled(
         stop.set()
         await asyncio.wait({work})
         raise
+
+
+def _check_cap_units(plan: SoundPlan, max_credits: int | None) -> None:
+    """A cap counts one provider's own unit, so it cannot span sources with different units."""
+    sources = sorted({sound.source for sound in plan.sounds})
+    if max_credits is None or len(sources) < 2:
+        return
+    raise ConfigurationError(
+        f"--max-credits cannot cap a plan that mixes sources ({', '.join(sources)}): "
+        "each provider counts credits in its own unit.",
+        charged="no",
+        remediation_hint="Split the plan by source, or run it without --max-credits.",
+    )
 
 
 def _check_limits(plan: SoundPlan, gen: SoundGenerator) -> None:
@@ -244,7 +276,9 @@ def _check_targets(plan: SoundPlan, out_dir: Path) -> None:
         raise ConfigurationError(
             f"Sound plan: {', '.join(taken)} in {out_dir} is not a file.",
             charged="no",
-            remediation_hint="Move or rename it; each sound is saved as <id>.mp3.",
+            remediation_hint=(
+                "Move or rename it; each sound is saved as <id>.mp3 (or <id>.wav for flow-music)."
+            ),
         )
 
 
@@ -485,9 +519,49 @@ def _count_charge(report: SoundReport, sound: Sound, cost: Cost | None) -> None:
         report.spent += cost.amount
 
 
-def _default_generator(settings: Settings) -> SoundGenerator:
+def _default_generator(
+    settings: Settings,
+    *,
+    allow_public_clips: bool = False,
+    profile: str | None = None,
+) -> SoundGenerator:
     key = settings.elevenlabs_api_key
-    return ElevenLabsSoundGenerator(api_key=key.get_secret_value() if key else None)
+    return _SourceRouter(
+        {
+            "elevenlabs": ElevenLabsSoundGenerator(api_key=key.get_secret_value() if key else None),
+            "flow-music": FlowMusicSoundGenerator(
+                profile=profile,
+                allow_public_clips=allow_public_clips,
+                settings=settings,
+            ),
+        }
+    )
+
+
+class _SourceRouter:
+    """Send each sound to the adapter named by its source."""
+
+    def __init__(self, generators: dict[str, SoundGenerator]) -> None:
+        self._generators = generators
+
+    def _for(self, sound: Sound) -> SoundGenerator:
+        generator = self._generators.get(sound.source)
+        if generator is None:
+            raise ConfigurationError(
+                f"{sound.id}: source {sound.source!r} is not supported.",
+                charged="no",
+                remediation_hint="Set the sound's source to elevenlabs or flow-music.",
+            )
+        return generator
+
+    def check(self, sound: Sound) -> None:
+        self._for(sound).check(sound)
+
+    def expected_cost(self, sound: Sound) -> int:
+        return self._for(sound).expected_cost(sound)
+
+    def generate(self, sound: Sound) -> GeneratedSound:
+        return self._for(sound).generate(sound)
 
 
 def _record_pending(report: SoundReport, sound: Sound, path: Path, attempt: dict[str, Any]) -> None:

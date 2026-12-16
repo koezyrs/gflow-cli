@@ -99,7 +99,7 @@ Varsayılan `GFLOW_CLI_BROWSER_VISIBILITY=auto` ile hangi komutların tarayıcı
 | `video transcribe` | none | Yapılandırılmış döküm uç noktasını çağırır |
 | `voice tts` | none | Yapılandırılmış metinden konuşmaya servisini çağırır |
 | `audio narrate` (deprecated) | none | Yapılandırılmış metinden konuşmaya servisini çağırır |
-| `audio generate` | none | ElevenLabs ses efekti üretimini çağırır (`ELEVENLABS_API_KEY`); Flow hesabı veya kredisi gerekmez |
+| `audio generate` | none or headless | ElevenLabs ses efektleri `ELEVENLABS_API_KEY` ile sağlayıcıyı çağırır ve tarayıcı açmaz; Flow Music parçaları (`source = "flow-music"`) profilin kayıtlı oturumunu kullanır, oturumu okumak veya yazmak için ara sıra profilin tarayıcısını başsız (headless) açar ve Flow kredisi değil Flow Music kredisi harcar |
 | `docs` | none | Pakete dahil belgeler |
 | `data list` | none | Yerel katalog (`data sync` dışındaki her `data` alt komutu) |
 | `data sync` | flow.google.com üzerinde none; labs.google üzerinde headed | Proje başlıkları, ardından açıklamalar ve varlık durumu, flow.google.com üzerinde doğrudan okunur ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799), [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)); labs.google üzerinde her proje profilin tarayıcısında okunur |

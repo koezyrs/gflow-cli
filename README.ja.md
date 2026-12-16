@@ -97,7 +97,7 @@
 | `video transcribe` | none | 設定済みの文字起こしエンドポイントを呼び出します |
 | `voice tts` | none | 設定済みの音声合成サービスを呼び出します |
 | `audio narrate` (deprecated) | none | 設定済みの音声合成サービスを呼び出します |
-| `audio generate` | none | ElevenLabs の効果音生成を呼び出します（`ELEVENLABS_API_KEY`）。Flow のアカウントもクレジットも不要です |
+| `audio generate` | none or headless | ElevenLabs の効果音は `ELEVENLABS_API_KEY` で直接呼び出し、ブラウザを開きません。Flow Music の曲（`source = "flow-music"`）はプロファイルの保存済みセッションを使い、セッションの読み書きのためプロファイルのブラウザをヘッドレスで開くことがあり、Flow クレジットではなく Flow Music クレジットを消費します |
 | `docs` | none | 同梱ドキュメント |
 | `data list` | none | ローカルカタログ（`data sync` を除くすべての `data` サブコマンド） |
 | `data sync` | flow.google.com では none、labs.google では headed | flow.google.com では、プロジェクトのタイトル、続いてキャプションと存在状況を直接読み取ります（[#1799](https://github.com/ffroliva/gflow-cli/issues/1799)、[#1815](https://github.com/ffroliva/gflow-cli/issues/1815)）。labs.google では、各プロジェクトをプロファイルのブラウザーで読み取ります |

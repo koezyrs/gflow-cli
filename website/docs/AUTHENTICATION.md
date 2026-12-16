@@ -149,7 +149,20 @@ for you to sign in. The CLI automatically detects success and persists the sessi
 gflow auth login                   # default profile, auto browser
 gflow auth login --profile work    # named profile (creates if missing)
 gflow auth login --browser chrome  # force the chrome strategy (real Chrome + its profile marker)
+gflow auth login --music --profile music  # sign in to Flow Music (flowmusic.app)
 ```
+
+`gflow auth login --music` opens `https://www.flowmusic.app` instead of Google Flow and
+saves the Flow Music session (its Supabase auth cookies) in the same profile. It is the
+sign-in used by `gflow audio generate` for sounds with `source = "flow-music"`; the Flow
+Music service and account are separate from Google Flow, so this sign-in does not create a
+Google Flow session and `gflow` generation commands still need `gflow auth login`. `--account`
+cannot be combined with `--music`. The profile can be shared: run both sign-ins with the same
+`--profile` name if you want one profile for both services, or use a separate music profile
+and pass `--profile NAME` to `audio generate`. The Flow Music CLI prints only the saved
+session message; if the session later expires, `audio generate` renews it through Flow
+Music's refresh token and writes the rotated session back to the profile (opening the
+profile's browser headlessly if needed).
 
 > **Prefer `--browser chrome`.** Since 2026-10-22 labs.google's session URL answers HTTP
 > 410 ([#1023](https://github.com/ffroliva/gflow-cli/issues/1023)), so every login is

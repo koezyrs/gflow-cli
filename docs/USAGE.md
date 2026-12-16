@@ -111,7 +111,8 @@ params are read from the CLI itself, so they cannot drift. `spends_credits` is s
 each command, and a test fails when a command has none or when it disagrees with the MCP
 server's spend gate. A bare group that runs on its own, such as `gflow auth`, is listed as a
 command too. **`spends_credits` is `true` for a command that spends the user's credits on Flow
-or another provider**: `audio generate` spends the credits of the user's ElevenLabs account; the
+or another provider**: `audio generate` spends the credits of the user's ElevenLabs account or
+Flow Music account (whichever the plan's `source` uses); the
 video commands (`video t2v`/`i2v`/`r2v`/`chain`/`extend`) spend Veo credits; the image
 commands (`image t2i`/`i2i`/`batch`, `gflow run`, `character create`) and `movie run` submit
 generations too, and images bill the daily image quota rather than credits. Reads, exports
@@ -456,49 +457,77 @@ MCP tool `gflow_narrate` is deprecated in favour of `gflow_voice_tts` in the sam
 
 ## `gflow audio generate`
 
-Generate sound effects and ambience from a TOML plan file through ElevenLabs
-(`POST /v1/sound-generation`). Each sound's prompt is sent to ElevenLabs and billed to that
-account in ElevenLabs credits (measured: 20 for a 2-second sound); no Flow credit is used and no
-browser opens. The key is read from `ELEVENLABS_API_KEY` (environment or `.env`) and is never
-printed.
+Generate sound effects, ambience and music beds from a TOML plan file through ElevenLabs
+(`source = "elevenlabs"`, the default) or Flow Music (`source = "flow-music"`). Each source
+bills its own account: ElevenLabs is billed in ElevenLabs credits through `ELEVENLABS_API_KEY`
+(environment or `.env`, never printed) and needs no browser; Flow Music spends Google Flow
+Music credits from the profile's Flow Music session, created once with
+`gflow auth login --music`, and saves `.wav` files. Neither uses Google Flow credits.
 
 ```text
-gflow audio generate PLAN [--force] [--dry-run] [--max-credits N] [--json]
+gflow audio generate PLAN [--force] [--dry-run] [--max-credits N]
+                          [--allow-public-clips] [--profile NAME] [--json]
 ```
 
 ```toml
 out = "sounds"          # output folder, relative to the plan file (default ".")
 
 [[sounds]]
-id = "door-kick"        # file name: sounds/door-kick.mp3
+id = "door-kick"        # file name: sounds/door-kick.mp3 (sounds/<id>.wav for flow-music)
 prompt = "a wooden door kicked open, splintering"
-seconds = 2.0           # ElevenLabs accepts 0.5 to 30
-influence = 0.3         # optional, 0 to 1: how literally the prompt is followed
-source = "elevenlabs"   # optional; the only source today
+seconds = 2.0           # ElevenLabs accepts 0.5 to 30; Flow Music trims/loops to this
+influence = 0.3         # optional, 0 to 1: how literally the prompt is followed (ElevenLabs only)
+source = "elevenlabs"   # optional: "elevenlabs" (default) or "flow-music"
+
+[[sounds]]
+id = "night-market"
+prompt = "calm night-market BGM, soft plucked strings and distant chatter"
+seconds = 30.0
+source = "flow-music"
 ```
 
 - **Validation first.** The plan is checked in stages before any request, each failing with
   exit 11. Its structural problems (a missing, duplicate or over-200-character `id`, a
-  non-numeric `seconds`, an unknown field) are reported together; a sound whose `id` is missing
-  or invalid is reported for its `id` only. Once the structure is valid, every length outside
-  0.5–30 s is reported together. A folder at a sound's path (`<id>.mp3`) is then refused.
+  non-numeric `seconds`, an unknown field, an unsupported `source`) are reported together; a
+  sound whose `id` is missing or invalid is reported for its `id` only. Once the structure is
+  valid, provider limits are checked together: ElevenLabs accepts 0.5–30 s, and Flow Music
+  refuses `influence` and non-finite lengths. A folder at a sound's path (`<id>.mp3`, or
+  `<id>.wav` for Flow Music) is then refused.
+- **Flow Music.** The prompt is sent to Flow Music's `audio__create_song` producer tool as an
+  instrumental. Because Flow Music clips get a public URL on `flowmusic.app`, the run refuses
+  a Flow Music plan unless you acknowledge that with `--allow-public-clips` (MCP:
+  `allow_public_clips=true`); the refusal is exit 11 and sends nothing. `--profile NAME` picks
+  the profile holding the Flow Music session (default: the resolved default profile). Flow
+  Music ignores the requested length hint (a 30 s request was measured near 126 s) and costs
+  about 5 Flow Music credits per song (measured: 60 tokens, booked when the clip completes):
+  the adapter downloads the clip's WAV (`wav_url`), trims it to `seconds`, or loops it when
+  the clip is shorter, and records both `requested_seconds` and `delivered_seconds` in the
+  manifest. Its `public_url` is the clip's public audio URL and its `cost` is measured from
+  the account balance before and after the song. Flow Music is a separate Google product and
+  account from Flow: its credits are not Google Flow credits, so `GFLOW_CLI_MAX_CREDITS`
+  does not apply; `--max-credits` counts the unit of the provider being used (ElevenLabs
+  credits or Flow Music credits). A floating non-finite `seconds` in TOML (`inf`, `nan`) is
+  refused for Flow Music.
 - **Idempotent.** A sound whose file already exists is `kept`; `--force` regenerates it and
   replaces that file, so copy the file first to keep it.
 - **`--dry-run`** lists the sounds as `planned` with the seconds to generate and the expected
-  cost; it needs no key and sends nothing. With `--max-credits` it fails as the run would
-  (exit 45) when the expected cost exceeds the cap.
-- **`--max-credits N`** caps the run's summed cost in ElevenLabs credits, checked against
-  estimates. Before each request the run adds the next sound's expected cost (10 per second) to
-  what it has spent, as reported by the reply's `character-cost` header, and refuses a request
-  whose estimate would exceed the cap (exit 45). The estimate does not bound the charge: if a
-  reply charges more than its estimate, the run can pass the cap by the difference; it then
-  stops after that sound, also with exit 45. A reply that states no charge leaves the sound's
-  `cost` `null` (its `estimated_cost` is still recorded) and the file is kept; `spent` then
-  counts stated charges only and is a lower bound (`spent_is_lower_bound: true`, "at least" in
-  the table). With a cap, the run stops with exit 45 only if a later sound needs a request;
-  if this is the last request or all later sounds are kept, it succeeds with
-  `spent_is_lower_bound: true`. Without a cap it continues. `GFLOW_CLI_MAX_CREDITS` does not
-  apply: it counts Flow credits.
+  cost; it needs no key, no Flow Music profile session, and sends nothing. With
+  `--max-credits` it fails as the run would (exit 45) when the expected cost exceeds the cap.
+- **`--max-credits N`** caps the run's summed cost in provider credits, checked against
+  estimates. Before each request the run adds the next sound's expected cost (ElevenLabs:
+  10 per second; Flow Music: 5 per song) to what it has spent, as reported by the provider
+  (ElevenLabs' reply `character-cost` header, or Flow Music's balance change), and refuses a
+  request whose estimate would exceed the cap (exit 45). The estimate does not bound the
+  charge: if a reply charges more than its estimate, the run can pass the cap by the
+  difference; it then stops after that sound, also with exit 45. A plan that mixes sources
+  cannot be capped, because each provider counts credits in its own unit: `--max-credits`
+  refuses it before any request; split the plan by source instead. A reply that states no
+  charge leaves the sound's `cost` `null` (its `estimated_cost` is still recorded) and the
+  file is kept; `spent` then counts stated charges only and is a lower bound
+  (`spent_is_lower_bound: true`, "at least" in the table). With a cap, the run stops with
+  exit 45 only if a later sound needs a request; if this is the last request or all later
+  sounds are kept, it succeeds with `spent_is_lower_bound: true`. Without a cap it continues.
+  `GFLOW_CLI_MAX_CREDITS` does not apply: it counts Flow credits.
 - **Fail fast.** An authentication or validation refusal (exit 11), an exhausted quota (exit 37),
   a rate limit (exit 4) or a network failure halts the run; the failed sound is `failed`, the
   rest `skipped`, and sounds already made are kept.
@@ -507,9 +536,10 @@ source = "elevenlabs"   # optional; the only source today
   generation rate limit the other billed tools use (a dry run does not).
 - **Stopping.** Ctrl-C (or cancelling the MCP call) lets the request in flight finish, sends no
   further request, marks the remaining sounds `skipped` and writes the manifest.
-- **Paid attempts are recorded.** A sound is written to `<id>.<attempt>.mp3.part`, a name
-  unique to that paid attempt, then renamed to `<id>.mp3`, so no run overwrites an earlier
-  attempt's `.part` file (`--force` does replace `<id>.mp3`). If the rename fails (for example a media player holds the file), the run
+- **Paid attempts are recorded.** A sound is written to `<id>.<attempt>.<suffix>.part`, a name
+  unique to that paid attempt, then renamed to `<id>.<suffix>` (`.wav` for Flow Music, `.mp3`
+  for ElevenLabs), so no run overwrites an earlier attempt's `.part` file (`--force` does
+  replace the sound's file). If the rename fails (for example a media player holds the file), the run
   halts with exit 11 and the `.part` file keeps the paid bytes. If the write itself fails (for
   example a full disk), the run halts with exit 11 saying the sound was charged and not saved:
   no bytes are kept, and generating it again is charged again. Either way the charge is
@@ -540,10 +570,11 @@ source = "elevenlabs"   # optional; the only source today
   typed error and records the paid attempt if a later manifest write succeeds.
 - **Manifest.** `manifest.json` in the output folder records each sound's `status`
   (`made | kept | skipped | failed`, or `pending` between payment and rename) and provenance:
-  `source`, `prompt`, `licence` (ElevenLabs' output terms), `attribution`, `cost`,
-  `estimated_cost`, `requested_seconds`, `delivered_seconds` (for
-  ElevenLabs, the requested length: the reply does not state the audio's length) and
-  `public_url`. It is rewritten atomically before each rename and after every sound, so a run that stops part-way
+  `source` (`elevenlabs` or `flow-music`), `prompt`, `licence` (ElevenLabs' output terms or
+  Google's Flow Music terms), `attribution`, `cost`, `estimated_cost`, `requested_seconds`,
+  `delivered_seconds` (for ElevenLabs, the requested length: the reply does not state the
+  audio's length; for Flow Music, the length of the trimmed or looped `.wav`) and
+  `public_url` (null for ElevenLabs; the Flow Music clip's public audio URL). It is rewritten atomically before each rename and after every sound, so a run that stops part-way
   keeps the provenance of what it made. A sound that is `kept`, `skipped` or `failed` without
   replacing its file keeps its earlier record; only its `status` (and its
   `failed_attempts`) changes. Records of sounds

@@ -472,7 +472,10 @@ spent. No Flow credit is involved, and `gflow credits` does not show the balance
 provider account or wait for its allowance to reset. Sounds already made are kept, and running
 the plan again generates only the rest. It shares exit 37 with `insufficient-credits` because the
 caller's branch is the same, and `ProviderCreditsError` is a subclass of
-`InsufficientCreditsError`.
+`InsufficientCreditsError`. Flow Music (`source = "flow-music"`) is a separate Google product:
+its credits do not appear in `gflow credits` either, and a Flow Music refusal maps to the
+matching error for its reply (rate limit, authentication or provider failure) rather than Flow
+credits.
 
 `media-attribution` (exit 26) means gflow could not establish which project
 assets the request produced. Inspect the project's recent results before

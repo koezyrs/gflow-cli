@@ -97,7 +97,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `video transcribe` | nenhum | Chama o endpoint de transcrição configurado |
 | `voice tts` | nenhum | Chama o serviço de texto para fala configurado |
 | `audio narrate` (deprecated) | nenhum | Chama o serviço de texto para fala configurado |
-| `audio generate` | nenhum | Chama a geração de efeitos sonoros da ElevenLabs (`ELEVENLABS_API_KEY`); não usa conta nem créditos do Flow |
+| `audio generate` | nenhum ou headless | Efeitos sonoros da ElevenLabs chamam o provedor com `ELEVENLABS_API_KEY` e sem navegador; músicas do Flow Music (`source = "flow-music"`) usam a sessão salva do perfil, às vezes abrem o navegador do perfil em modo headless para ler ou gravar a sessão e gastam créditos do Flow Music, não do Flow |
 | `docs` | nenhum | Documentação embutida no pacote |
 | `data list` | nenhum | Catálogo local (todo subcomando de `data`, exceto `data sync`) |
 | `data sync` | nenhum no flow.google.com; headed no labs.google | Títulos dos projetos, depois legendas e presença, lidos direto no flow.google.com ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799), [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)); no labs.google, lê cada projeto no navegador do perfil |

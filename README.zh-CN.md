@@ -94,7 +94,7 @@
 | `video transcribe` | none | 调用已配置的转写端点 |
 | `voice tts` | none | 调用已配置的文字转语音服务 |
 | `audio narrate` (deprecated) | none | 调用已配置的文字转语音服务 |
-| `audio generate` | none | 调用 ElevenLabs 音效生成（`ELEVENLABS_API_KEY`）；不需要 Flow 账号，也不消耗 Flow 额度 |
+| `audio generate` | none or headless | ElevenLabs 音效使用 `ELEVENLABS_API_KEY` 直接调用服务，不打开浏览器；Flow Music 音乐（`source = "flow-music"`）使用配置文件保存的会话，偶尔以无头方式打开配置文件的浏览器读取或写入会话，消耗的是 Flow Music 额度而不是 Flow 额度 |
 | `docs` | none | 随包附带的文档 |
 | `data list` | none | 本地媒体库（除 `data sync` 外的所有 `data` 子命令） |
 | `data sync` | flow.google.com 上为 none；labs.google 上为 headed | 在 flow.google.com 上直接读取项目标题，以及媒体标题与存在状态，不使用浏览器（[#1799](https://github.com/ffroliva/gflow-cli/issues/1799)、[#1815](https://github.com/ffroliva/gflow-cli/issues/1815)）；在 labs.google 上于该配置文件的浏览器中读取每个项目 |

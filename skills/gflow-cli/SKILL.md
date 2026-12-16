@@ -36,7 +36,7 @@ The user wants to:
 **Do NOT use this skill** when:
 
 - The user wants production-grade reliability with SLAs — recommend the [official Gen AI SDK](https://github.com/googleapis/python-genai) instead.
-- The user asks for music generation — wrong tool. Speech from text is `gflow voice tts`; sound effects from a TOML plan are `gflow audio generate` (ElevenLabs, `ELEVENLABS_API_KEY`, billed by the provider, not Flow).
+- The user asks for speech from text — use `gflow voice tts`. Sound effects and music beds from a TOML plan are `gflow audio generate`: ElevenLabs (`ELEVENLABS_API_KEY`) for sound effects, Flow Music (`source = "flow-music"`, sign in once with `gflow auth login --music`, requires `--allow-public-clips`) for BGM. Both bill the provider's own credits, not Flow credits; the generated clips are public when using Flow Music.
 
 ## Prerequisites
 

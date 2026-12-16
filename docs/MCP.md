@@ -99,18 +99,20 @@ with the same input schema. Both stay registered under `--no-spend`. Narration t
 is sent to the selected provider, Edge Read Aloud or Gemini; Gemini uses the separate
 `GFLOW_CLI_GEMINI_TTS_API_KEY`. Output paths are confined to `GFLOW_CLI_OUTPUT_DIR`.
 
-`gflow_generate_audio(plan, force, dry_run, max_credits)` is the twin of `gflow audio generate`
-([plan format](USAGE.md#gflow-audio-generate)). `plan` is a TOML plan file resolved inside
-`GFLOW_CLI_OUTPUT_DIR`; its output folder stays inside the plan's folder. Each sound is sent to
-ElevenLabs with `ELEVENLABS_API_KEY` and billed to that account in ElevenLabs credits; no Flow
-credit is used. Because it spends provider credits, `--no-spend` removes it. `dry_run: true`
-needs no key, sends nothing and returns `seconds` and `expected_cost`. `max_credits` is checked
-against each sound's estimated cost (10 credits per second): a request whose estimate would
-bring the run's spend over the cap is refused. The estimate does not bound the charge: a sound
-estimated at 20 credits that is charged 25 passes a cap of 20 by 5, and the run then stops.
-A reply that states no charge leaves that sound's `cost` null (its `estimated_cost` is kept),
-makes `spent` a lower bound (`spent_is_lower_bound: true`) and, with `max_credits`, stops the
-run with exit 45 only if a later sound needs a request. If it was the last request or every
+`gflow_generate_audio(plan, force, dry_run, max_credits, allow_public_clips, profile)` is the
+twin of `gflow audio generate` ([plan format](USAGE.md#gflow-audio-generate)). `plan` is a TOML
+plan resolved inside `GFLOW_CLI_OUTPUT_DIR`; its output stays inside the plan's folder. Each
+sound uses its plan's `source`: ElevenLabs (`ELEVENLABS_API_KEY`, billed in ElevenLabs
+credits, `.mp3`) or Flow Music (`flow-music`, the profile's session from
+`gflow auth login --music`, 5 credits per song, `.wav`, public clip URL, requires
+`allow_public_clips: true`; `profile` names it). No Flow credit is used.
+Because it spends provider credits, `--no-spend` removes it. `dry_run: true` needs no key, sends
+nothing and returns `seconds` and `expected_cost`. `max_credits` is checked against each
+sound's estimated cost (10 credits per second for ElevenLabs, 5 per song for Flow Music): a
+request whose estimate would bring the run's spend over the cap is refused. A higher charge
+can pass the cap and stops the run. An unstated charge leaves `cost` null (`estimated_cost`
+kept) and makes `spent` a lower bound (`spent_is_lower_bound: true`), exiting 45 only if a
+later sound needs a request. If it was the last request or every
 later sound is kept, the run succeeds with the lower-bound flag. A dry run applies the cap to
 the expected cost. An authentication or validation refusal
 (`ConfigurationError`, exit 11), an exhausted quota (`ProviderCreditsError`, exit 37) or any other
